@@ -2,14 +2,18 @@ import { getPendingPhotos, markDone, markError, ruimVerstuurdOp, claimItem, bevr
 import imageCompression from 'browser-image-compression';
 import { uploadEnRegistreer, wachtrijPad, geregistreerdWachtrijPad, type Db } from './fotos-service';
 import { supabase } from '@/integrations/supabase/client';
+import { fotoVerzendpoging, controleerFotoPoging } from './foto-verzendpoging';
 
 export type SyncResultaat = { gelukt: number; mislukt: number; fouten: string[] };
 
 /** Absence is legitimate; an RLS-filtered zero-row delete is not proof of absence. */
-export async function ophefSkipNaFoto(stationId: string, categorie: string, db: Db = supabase): Promise<void> {
-  const { error } = await db.from('categorie_skips').delete().eq('station_id', stationId).eq('categorie', categorie);
+export async function ophefSkipNaFoto(stationId: string, categorie: string, db: Db = supabase, signal?: AbortSignal): Promise<void> {
+  const wis = db.from('categorie_skips').delete().eq('station_id', stationId).eq('categorie', categorie);
+  const { error } = await (signal ? wis.abortSignal(signal) : wis);
   if (error) throw error;
-  const check = await db.from('categorie_skips').select('id').eq('station_id', stationId).eq('categorie', categorie);
+  controleerFotoPoging(signal);
+  const lees = db.from('categorie_skips').select('id').eq('station_id', stationId).eq('categorie', categorie);
+  const check = await (signal ? lees.abortSignal(signal) : lees);
   if (check.error) throw check.error;
   if (!Array.isArray(check.data) || check.data.length > 0) throw new Error('N.v.t. niet opgeheven — controleer de beheerstatus; foto blijft lokaal bewaard');
 }
@@ -30,7 +34,7 @@ export type SyncDeps = {
   klaar: (id: string, eigenaar?: string) => Promise<boolean | void>;
   fout: (id: string, msg: string, soort?: 'beheer' | 'overig', eigenaar?: string) => Promise<boolean | void>;
   /** Eerder geregistreerd pad van dit queue-ID (oude items zonder vastgelegd pad). */
-  bestaandPad?: (item: Item) => Promise<string | null>;
+  bestaandPad?: (item: Item, signal?: AbortSignal) => Promise<string | null>;
   /** Plant een herpoging op het moment dat een vreemde lease verloopt. */
   plan?: (ms: number) => void;
   /** Eigenaar van deze syncinstantie (tests: twee tabs). */
@@ -38,7 +42,7 @@ export type SyncDeps = {
   opruimen: () => Promise<void>;
   comprimeer: (f: File) => Promise<Blob>;
   upload: typeof uploadEnRegistreer;
-  ophefSkip?: (stationId: string, categorie: string) => Promise<void>;
+  ophefSkip?: (stationId: string, categorie: string, signal?: AbortSignal) => Promise<void>;
   /** Claimt het item exclusief (lease); null = een andere tab/worker is ermee bezig. */
   claim?: (id: string, eigenaar: string) => Promise<Item | null>;
   /** Legt blob+pad vast vóór transport; false = niet vastgelegd, dus niet versturen. */
@@ -47,9 +51,9 @@ export type SyncDeps = {
 
 const standaard: SyncDeps = {
   pending: getPendingPhotos, klaar: markDone, fout: markError, opruimen: () => ruimVerstuurdOp(),
-  comprimeer: bereidFotoVoor, upload: uploadEnRegistreer, ophefSkip: ophefSkipNaFoto,
+  comprimeer: bereidFotoVoor, upload: uploadEnRegistreer, ophefSkip: (s, c, signal) => ophefSkipNaFoto(s, c, supabase, signal),
   claim: claimItem, bevries,
-  bestaandPad: (i) => geregistreerdWachtrijPad(i.stationId, i.categorie, i.id),
+  bestaandPad: (i, signal) => geregistreerdWachtrijPad(i.stationId, i.categorie, i.id, supabase, signal),
   plan: planHerpoging,
 };
 
@@ -100,23 +104,30 @@ export async function syncPendingPhotos(onProgress?: (done: number, total: numbe
           continue;
         }
         try {
-          let blob: Blob = item.file; let pad = item.pad;
-          if (!item.voorbereid || !pad) {
-            const bestaand = deps.bestaandPad ? await deps.bestaandPad(item) : null;
-            if (bestaand) pad = bestaand; // eerder geregistreerd: hetzelfde bestand hergebruiken, geen nieuwe extensie/rij
-            else {
-              blob = await deps.comprimeer(new File([item.file], item.fileName, { type: item.file.type }));
-              pad = wachtrijPad(item.stationId, item.categorie, item.id, blob, item.fileName);
+          await fotoVerzendpoging(async (signal) => {
+            let blob: Blob = item.file; let pad = item.pad;
+            if (!item.voorbereid || !pad) {
+              const bestaand = deps.bestaandPad ? await deps.bestaandPad(item, signal) : null;
+              controleerFotoPoging(signal);
+              if (bestaand) pad = bestaand; // eerder geregistreerd: hetzelfde bestand hergebruiken, geen nieuwe extensie/rij
+              else {
+                blob = await deps.comprimeer(new File([item.file], item.fileName, { type: item.file.type }));
+                controleerFotoPoging(signal);
+                pad = wachtrijPad(item.stationId, item.categorie, item.id, blob, item.fileName);
+              }
+              if (deps.bevries && !await deps.bevries(item.id, eigenaar, blob, pad)) throw new Error('Foto kon niet worden vastgelegd op dit toestel');
             }
-            if (deps.bevries && !await deps.bevries(item.id, eigenaar, blob, pad)) throw new Error('Foto kon niet worden vastgelegd op dit toestel');
-          }
-          const r = await deps.upload(pad, blob, { stationId: item.stationId, categorie: item.categorie, volgorde: 0 });
-          if ("fout" in r) throw new Error(r.fout);
-          await deps.ophefSkip?.(item.stationId, item.categorie);
-          if (await deps.klaar(item.id, ...eig) !== false) {
-            res.gelukt++;
-            window.dispatchEvent(new CustomEvent(SYNC_RESULTAAT_EVENT, { detail: { stationId: item.stationId, pad } }));
-          }
+            controleerFotoPoging(signal);
+            const r = await deps.upload(pad, blob, { stationId: item.stationId, categorie: item.categorie, volgorde: 0 }, undefined, signal);
+            controleerFotoPoging(signal);
+            if ("fout" in r) throw new Error(r.fout);
+            await deps.ophefSkip?.(item.stationId, item.categorie, signal);
+            controleerFotoPoging(signal);
+            if (await deps.klaar(item.id, ...eig) !== false) {
+              res.gelukt++;
+              window.dispatchEvent(new CustomEvent(SYNC_RESULTAAT_EVENT, { detail: { stationId: item.stationId, pad } }));
+            }
+          });
         } catch (e) {
           const msg = (e as Error)?.message || 'Onbekende fout';
           res.mislukt++; res.fouten.push(`${item.fileName}: ${msg}`);

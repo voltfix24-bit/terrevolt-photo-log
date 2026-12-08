@@ -1,5 +1,6 @@
 import { supabase } from "@/integrations/supabase/client";
 import { internetVereist, INTERNET_NODIG } from "@/lib/internet";
+import { controleerFotoPoging } from "./foto-verzendpoging";
 
 export const FOTO_BUCKET = "to-fotos";
 // Minimale vorm van de client, zodat de service ook met een nep-client te testen is.
@@ -25,9 +26,10 @@ export function wachtrijPad(stationId: string, categorie: string, queueId: strin
  * Bestaande registratie van een wachtrij-item (q_{queueId}.*), ongeacht extensie. Een oud item zonder
  * vastgelegd pad kan eerder al als .png geregistreerd zijn; dan hergebruiken we dat pad.
  */
-export async function geregistreerdWachtrijPad(stationId: string, categorie: string, queueId: string, db: Db = supabase): Promise<string | null> {
+export async function geregistreerdWachtrijPad(stationId: string, categorie: string, queueId: string, db: Db = supabase, signal?: AbortSignal): Promise<string | null> {
   const prefix = `stations/${stationId}/${catSlug(categorie)}/q_${veiligeNaam(queueId)}.`;
-  const { data, error } = await db.from("fotos").select("storage_path").eq("station_id", stationId).like("storage_path", `${prefix}%`).limit(1);
+  const lees = db.from("fotos").select("storage_path").eq("station_id", stationId).like("storage_path", `${prefix}%`).limit(1);
+  const { data, error } = await (signal ? lees.abortSignal(signal) : lees);
   if (error) throw new Error(String(error.message ?? error));
   const p = Array.isArray(data) ? (data[0] as { storage_path?: string } | undefined)?.storage_path : undefined;
   return p && p.startsWith(prefix) ? p : null;
@@ -43,30 +45,37 @@ type Registratie = { stationId: string; categorie: string; volgorde: number };
  * tab, unieke-padbotsing) wordt eerst opnieuw gelezen; het bestand wordt nooit verwijderd, omdat het
  * mogelijk al geregistreerd is. Een retry op hetzelfde pad convergeert naar één rij en één bestand.
  */
-export async function uploadEnRegistreer(pad: string, blob: Blob, reg: Registratie, db: Db = supabase): Promise<UploadResultaat> {
+export async function uploadEnRegistreer(pad: string, blob: Blob, reg: Registratie, db: Db = supabase, signal?: AbortSignal): Promise<UploadResultaat> {
+  controleerFotoPoging(signal);
   const opslag = db.storage.from(FOTO_BUCKET);
-  const { error: upErr } = await opslag.upload(pad, blob);
+  const { error: upErr } = await opslag.upload(pad, blob, signal ? { signal } : undefined);
+  controleerFotoPoging(signal);
   if (upErr) {
     const msg = String(upErr.message ?? upErr);
     if (!(/exist|duplicate|409/i.test(msg) || String(upErr.statusCode) === "409")) return { ok: false, fout: msg, stap: "opslag" };
   }
   const url = opslag.getPublicUrl(pad).data.publicUrl as string;
   const bestaat = async (): Promise<boolean | string> => {
-    const { data, error } = await db.from("fotos").select("id").eq("storage_path", pad).limit(1);
+    controleerFotoPoging(signal);
+    const lees = db.from("fotos").select("id").eq("storage_path", pad).limit(1);
+    const { data, error } = await (signal ? lees.abortSignal(signal) : lees);
     if (error) return String(error.message ?? error);
     return Array.isArray(data) && data.length > 0;
   };
 
   const voor = await bestaat();
+  controleerFotoPoging(signal);
   if (typeof voor === "string") return { ok: false, fout: voor, stap: "registratie" };
   if (voor) return { ok: true, pad, url, al: true };
 
   let insErr: { message?: string; code?: string } | null = null;
   try {
-    ({ error: insErr } = await db.from("fotos").insert({
+    const schrijf = db.from("fotos").insert({
       station_id: reg.stationId, categorie: reg.categorie, storage_path: pad, url, volgorde: reg.volgorde, uploaded_at: new Date().toISOString(),
-    }));
+    });
+    ({ error: insErr } = await (signal ? schrijf.abortSignal(signal) : schrijf));
   } catch (e) { insErr = { message: (e as Error)?.message || "Registratie onzeker" }; }
+  controleerFotoPoging(signal);
   if (insErr) {
     // Onzekere uitkomst: mogelijk toch geregistreerd. Herlees; bij twijfel blijft het bestand staan.
     const na = await bestaat();

@@ -123,7 +123,7 @@ describe("duurzame fotowachtrij", () => {
     expect((await syncPendingPhotos(undefined, d)).mislukt).toBe(1);
     expect(await getPendingPhotos()).toHaveLength(1);
     expect((await syncPendingPhotos(undefined, d)).gelukt).toBe(1);
-    expect(ophefSkip).toHaveBeenCalledWith("test-station", "Stroomtransformatoren");
+    expect(ophefSkip).toHaveBeenCalledWith("test-station", "Stroomtransformatoren", expect.any(AbortSignal));
     expect(await getPendingPhotos()).toEqual([]);
   });
 });
