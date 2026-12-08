@@ -30,6 +30,7 @@ import type { FotoRow } from "@/components/station/types";
 import { BeheerCompact } from "@/components/BeheerStatus";
 import { useCompacteBeheer } from "@/lib/beheer-status-store";
 import { useStationWachtrij } from "@/hooks/use-station-wachtrij";
+import { FotoReservekopie } from "@/components/station/FotoReservekopie";
 import { stationWerkfase } from "@/lib/station-werkfase";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
@@ -471,8 +472,10 @@ export default function StationDetail({ stationId, sub }: { stationId?: string; 
             {nogTeVersturen > 0 && (
               <div role="status" style={{ fontSize: 15, color: T.upload, fontWeight: 600, marginBottom: 8 }}>
                 {q!.bezig > 0 ? `Bezig met versturen · ${fotosTekst(nogTeVersturen)}` : `${fotosTekst(nogTeVersturen)} nog te versturen`}
+                <Pressable onClick={() => { if (internetVereist()) void verstuur(); }} style={{ minHeight: 44, color: T.green, fontSize: 15, fontWeight: 600, padding: '0 8px' }}>Versturen hervatten</Pressable>
               </div>
             )}
+            {q && q.open > 0 && <FotoReservekopie stationId={station.id} />}
           </div>
 
           {/* 4. Voortgang */}

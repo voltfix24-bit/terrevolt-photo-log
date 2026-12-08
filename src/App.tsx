@@ -19,6 +19,7 @@ import { useOnline } from "@/hooks/use-online";
 import { syncPendingPhotos, SYNC_RESULTAAT_EVENT } from "@/lib/sync-service";
 import { OPSLAG_GEBLOKKEERD_EVENT } from "@/lib/offline-queue";
 import { getQueueCount } from "@/lib/offline-queue";
+import { luisterFotoHerstel } from "@/lib/foto-herstel";
 import { verstuurNotities, verstuurNotitiesNaBeheer } from "@/lib/notities";
 import { toast } from "sonner";
 import { useEffect } from "react";
@@ -67,7 +68,8 @@ function AppContent() {
   }, []);
 
   useEffect(() => {
-    if (isOnline) {
+    if (!isOnline) return;
+    const hervat = () => {
       verstuurNotities().then(n => {
         if (n > 0) {
           queryClient.invalidateQueries({ queryKey: ["opmerkingen"] });
@@ -95,7 +97,8 @@ function AppContent() {
           }).catch(() => toast.error("Foto's nog niet verstuurd — lokaal bewaarde foto's blijven in de wachtrij", { id: 'sync-toast' }));
         }
       }).catch(() => toast.error("Fotowachtrij kan niet worden gelezen — controleer de opslag van dit apparaat"));
-    }
+    };
+    return luisterFotoHerstel(hervat);
   }, [isOnline]);
 
   return (

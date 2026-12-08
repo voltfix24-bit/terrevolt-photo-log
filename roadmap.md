@@ -1,4 +1,6 @@
 # Werkpunten
+- [x] Hercontrole Bronkhorsterweg: foregroundherstel, gedeelde sync-uitkomst en reservekopie in station/wizard; 303 tests, geïsoleerde browser/ZIP-controle. Zie FOTO-HERCONTROLE.md.
+- [ ] Online beschikbaar maken van aanvullend fotoherstel/reservekopie wacht op root-publicatiecontrole/toestemming; echte telefoonwachtrij niet bereikbaar.
 - [x] Bronkhorsterweg: fotopogingen begrensd; lokaal bewaren, volgende foto en opnieuw versturen gecontroleerd met geïsoleerde browserfixtures; echte telefoonwachtrij niet bereikbaar.
 - [x] Aanvullende flow-sweep: rapport/document/status-readfouten, voorbereidingsrun onder claim en bestaande lokale concepttokens; 212 tests incl. 33 lokale DB-tests, 19 Deno-tests; drie endpoints opnieuw gedeployed; verslag bijgewerkt.
 - [x] Correctie fase 3: volledige foutveilige SharePoint-inventaris en bronrevisie; inhoudupdates en fenced cleanup.

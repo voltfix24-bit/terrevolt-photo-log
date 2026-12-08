@@ -107,6 +107,12 @@ export async function getPendingPhotos(stationId?: string) {
   return (await d.getAll('photo-queue')).filter(p => p.status !== 'done');
 }
 
+/** Read-only snapshot for a user's extra copy; never changes queue status or removes blobs. */
+export async function getStationQueue(stationId: string): Promise<QueueItem[]> {
+  const d = await getDB();
+  return d.getAllFromIndex('photo-queue', 'by-station', stationId);
+}
+
 /** Alleen de items (en blobs) van één categorie, voor previews in de wizard. */
 export async function getCategorieItems(stationId: string, categorie: string): Promise<QueueItem[]> {
   const d = await getDB();

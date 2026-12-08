@@ -164,6 +164,7 @@ export default function Dashboard() {
   const [search, setSearch] = useState("");
   const [searchOpen, setSearchOpen] = useState(false);
   const [pendingCounts, setPendingCounts] = useState<PendingCounts>({});
+  const [queueLezen, setQueueLezen] = useState<'laden' | 'ok' | 'fout'>('laden');
   const [actieTarget, setActieTarget] = useState<any | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<{ id: string; naam: string } | null>(null);
   const [opgeleverdOpen, setOpgeleverdOpen] = useState(false);
@@ -189,10 +190,15 @@ export default function Dashboard() {
 
   useEffect(() => {
     let mounted = true;
+    let gen = 0;
     const updatePending = async () => {
-      const counts = await getQueueCounts();
-      if (!mounted) return;
-      setPendingCounts(old => JSON.stringify(old) === JSON.stringify(counts) ? old : counts);
+      const mijn = ++gen;
+      try {
+        const counts = await getQueueCounts();
+        if (!mounted || mijn !== gen) return;
+        setPendingCounts(old => JSON.stringify(old) === JSON.stringify(counts) ? old : counts);
+        setQueueLezen('ok');
+      } catch { if (mounted && mijn === gen) setQueueLezen('fout'); }
     };
     updatePending();
     window.addEventListener(QUEUE_EVENT, updatePending);
@@ -242,7 +248,7 @@ export default function Dashboard() {
   const bezig = actief.filter((i) => !actieNodig.includes(i) && !i.complete);
   const klaar = actief.filter((i) => !actieNodig.includes(i) && i.complete).sort((a, b) => dateValue(klaarSinds(a)) - dateValue(klaarSinds(b)));
   const totalPending = Object.values(pendingCounts).reduce((s, n) => s + n, 0);
-  const syncLabel = !isOnline ? "Offline" : totalPending > 0 ? `${totalPending} wachten` : "Gesynct";
+  const syncLabel = queueLezen === 'fout' ? 'Fotowachtrij onleesbaar — wis geen websitegegevens' : queueLezen === 'laden' ? 'Fotowachtrij lezen…' : !isOnline ? "Offline" : totalPending > 0 ? `${totalPending} wachten` : "Gesynct";
 
   const openPdf = async (station: any) => {
     if (!internetVereist()) return;

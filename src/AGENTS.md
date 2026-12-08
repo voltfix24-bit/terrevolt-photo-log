@@ -30,3 +30,5 @@
 - TO reasons: fixed keys in `REDENEN` (afgekeurd → `to_rondes.redenen`) and `OPEN_REDENEN` (open → `to_rondes.open_redenen`); "Anders" stores `eigen:<label>` and optionally remembers it in `to_reden_opties` (per soort, PIN). Old keys stay readable via REDEN_LABEL. Why: stable keys for later per-reason filtering/overview.
 - Open TO requires stations.technisch_gereed=true before indienen (UI guard in CaseDetail, board group 'technisch' via balVan). Why: user's workflow step before TO submission.
 - Open TO may carry to_acties; with open actions balVan puts the ball at each action's party. Why: ready case can wait on e.g. Van Gelder and Liander.
+- Photo sync resumes on online startup and foreground events, coalesces overlap onto its active result, and bounds attempts before lease expiry. Why: suspended phone uploads must recover without duplicate workers.
+- Local photo backup reads station queue bytes into a ZIP without mutations; offer a separate save/share click after preparation in both wizard and station. Why: preserve Safari user activation and unsent photos.

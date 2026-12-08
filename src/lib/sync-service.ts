@@ -72,7 +72,7 @@ export function planHerpoging(ms: number) {
 }
 
 const tabEigenaar = typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : String(Math.random());
-let isSyncing = false;
+let lopendeSync: Promise<SyncResultaat> | undefined;
 let nogEens = false;
 
 /**
@@ -82,14 +82,21 @@ let nogEens = false;
  * als 'beheer' en worden na "beheer-veranderd" opnieuw geprobeerd.
  */
 export async function syncPendingPhotos(onProgress?: (done: number, total: number) => void, deps: SyncDeps = standaard): Promise<SyncResultaat> {
+  if (lopendeSync) { nogEens = true; return lopendeSync; }
+  if (!navigator.onLine) return { gelukt: 0, mislukt: 0, fouten: [] };
+  lopendeSync = voerSyncUit(onProgress, deps).finally(() => {
+    lopendeSync = undefined;
+    // A requested follow-up must survive an IDB read/claim/cleanup rejection too.
+    if (nogEens) { nogEens = false; deps.plan?.(1000); }
+  });
+  return lopendeSync;
+}
+
+async function voerSyncUit(onProgress: ((done: number, total: number) => void) | undefined, deps: SyncDeps): Promise<SyncResultaat> {
   const res: SyncResultaat = { gelukt: 0, mislukt: 0, fouten: [] };
-  if (isSyncing) { nogEens = true; return res; }
-  if (!navigator.onLine) return res;
-  isSyncing = true;
   const eigenaar = deps.eigenaar ?? tabEigenaar;
   // Eigenaarcontrole alleen als er werkelijk een lease is genomen.
   const eig: [string] | [] = deps.claim ? [eigenaar] : [];
-  try {
     do {
       nogEens = false;
       const pending = await deps.pending();
@@ -140,7 +147,4 @@ export async function syncPendingPhotos(onProgress?: (done: number, total: numbe
       if (vroegsteLease < Infinity) deps.plan?.(vroegsteLease - Date.now());
     } while (nogEens && navigator.onLine);
     return res;
-  } finally {
-    isSyncing = false;
-  }
 }

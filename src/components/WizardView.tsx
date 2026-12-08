@@ -19,6 +19,7 @@ import { NotitieKaart, NotitieSheet } from "@/components/NotitieSheet";
 import { bewaarNotitie, lokaleNotitie } from "@/lib/notities";
 import { internetVereist } from "@/lib/internet";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { FotoReservekopie } from '@/components/station/FotoReservekopie';
 
 type FotoRow = { id: string; url: string; storage_path: string; categorie: string; uploaded_at?: string };
 
@@ -391,6 +392,10 @@ export function WizardView({
           {bezigMetBewaren > 0 && <KnopLader label="Foto bewaren…" />}
           {statusZin}
         </div>
+        {lokaleItems.some(w => w.status !== 'done') && <div style={{ marginTop: 8, padding: '8px 12px', borderRadius: R.group, background: T.surface }}>
+          <Pressable onClick={() => { if (internetVereist()) void onVerstuur?.(); }} style={{ minHeight: 48, fontSize: 15, color: T.green, fontWeight: 600 }}>Versturen hervatten</Pressable>
+          <FotoReservekopie stationId={stationId} />
+        </div>}
         {wachtrijFout && <div role="alert" style={{ marginTop: 8, padding: "0 4px", fontSize: 14, color: "#FFB4A9" }}>Bewaarde foto's op dit toestel konden niet worden gelezen. Controleer de opslag van dit toestel.</div>}
 
         <div style={{ height: 230 }} />
