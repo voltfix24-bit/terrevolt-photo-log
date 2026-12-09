@@ -7,7 +7,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { CATEGORIES } from "@/lib/categories";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { toast } from "sonner";
-import imageCompression from "browser-image-compression";
+import { bereidFotoVoor } from "@/lib/sync-service";
 import { internetVereist } from "@/lib/internet";
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
@@ -59,12 +59,8 @@ export function CategorieSettingsDialog({ open, onOpenChange }: { open: boolean;
     for (const file of Array.from(files)) {
       if (file.size > MAX_SIZE) { toast.error(`${file.name} is groter dan 10MB`); continue; }
 
-      let compressed: File = file;
-      if (file.type !== "image/heic") {
-        try {
-          compressed = await imageCompression(file, { maxSizeMB: 2, maxWidthOrHeight: 1920, useWebWorker: true, fileType: "image/jpeg", initialQuality: 0.85 });
-        } catch { /* use original */ }
-      }
+      // Zelfde begrensde compressie als stationsfoto\'s (eigen worker, geen CDN); bij problemen het origineel.
+      const compressed: Blob = await bereidFotoVoor(file);
 
       const path = `voorbeelden/${categorie.replace(/[^a-z0-9]/gi, "_")}/${Date.now()}_${file.name}`;
       const { error } = await supabase.storage.from("to-fotos").upload(path, compressed);
