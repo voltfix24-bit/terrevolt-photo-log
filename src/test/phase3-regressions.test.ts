@@ -9,7 +9,7 @@ import { leesAllePaginas } from "@/lib/paged-read";
 import { resterendeImport } from "@/lib/import-batch";
 import { CASE_QUERY_ROOTS, CaseQueryClient, verbindCaseInvalidatie } from "@/lib/case-queries";
 import { QueryClient } from "@tanstack/react-query";
-import { getDB, getQueueCount, getQueueCounts, getPendingPhotos, markDone, markError, queuePhoto, QUEUE_EVENT, clearDone } from "@/lib/offline-queue";
+import { naarBytes, getDB, getQueueCount, getQueueCounts, getPendingPhotos, markDone, markError, queuePhoto, QUEUE_EVENT, clearDone } from "@/lib/offline-queue";
 
 const ronde = (status: ToRonde["status"], nummer = 1): ToRonde => ({ id: `r${nummer}`, station_id: "s", nummer, status, ingediend_op: null, ingediend_bij: "Liander", reactie_op: null, redenen: [], notitie: null, to_acties: [] });
 function fixture(status: ToRonde["status"], n = 1, uitvoerder: Uitvoerder = "van_gelder"): CaseItem {
@@ -106,8 +106,8 @@ describe("250 queued files, metadata-only counts and safe retries", () => {
     await markError(ids[0],"PIN verlopen");
     expect(await getQueueCount()).toBe(250);
     const retained = (await getPendingPhotos()).find(p => p.id===ids[0])?.file;
-    expect(retained).toBeInstanceOf(NodeBlob);
-    expect(await retained?.text()).toBe("photo");
+    expect(retained).toBeTruthy();
+    expect(new TextDecoder().decode(await naarBytes(retained!))).toBe("photo");
     await markDone(ids[1]); await clearDone();
     expect(await getQueueCount()).toBe(249); expect((await getPendingPhotos()).some(p => p.id===ids[0])).toBe(true);
     window.removeEventListener(QUEUE_EVENT,events); vi.restoreAllMocks(); await db.clear("photo-queue");

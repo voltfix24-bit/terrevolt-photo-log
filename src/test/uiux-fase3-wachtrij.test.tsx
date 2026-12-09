@@ -96,7 +96,7 @@ describe("4. lease-eigenaar bij finalisatie", () => {
     const d = await getDB(); const item = await d.get("photo-queue", "S-o");
     expect(item).toMatchObject({ status: "uploading", leaseEigenaar: "B" });
     expect(item!.leaseTot).toBe(t + LEASE_MS + 1 + LEASE_MS);
-    expect(await new Response(item!.file as Blob).text()).toBe("B-bytes");
+    expect(new TextDecoder().decode((item as unknown as { data: ArrayBuffer }).data)).toBe("B-bytes");
     expect(await markDone("S-o", "B")).toBe(true);
   });
 });

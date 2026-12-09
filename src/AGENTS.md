@@ -32,3 +32,5 @@
 - Open TO may carry to_acties; with open actions balVan puts the ball at each action's party. Why: ready case can wait on e.g. Van Gelder and Liander.
 - Photo sync resumes on online startup and foreground events, coalesces overlap onto its active result, and bounds attempts before lease expiry. Why: suspended phone uploads must recover without duplicate workers.
 - Local photo backup reads station queue bytes into a ZIP without mutations; offer a separate save/share click after preparation in both wizard and station. Why: preserve Safari user activation and unsent photos.
+- The photo queue stores bytes as ArrayBuffer (`data`+`mime`), never a Blob; legacy Blob items convert on their next write; every readwrite tx goes through inTx. Why: iOS WebKit rejects re-putting Blobs ("Error preparing Blob/File data"), which left photos stuck.
+- Photo compression loads its worker library from our own bundle (libURL) and is capped at 30 s with the original as fallback. Why: the default CDN can hang on weak mobile signal.

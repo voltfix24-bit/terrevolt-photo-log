@@ -1,5 +1,8 @@
 import { getPendingPhotos, markDone, markError, ruimVerstuurdOp, claimItem, bevries, type QueueItem } from './offline-queue';
 import imageCompression from 'browser-image-compression';
+// Eigen kopie van de compressiebibliotheek voor de worker: anders laadt hij die van een externe CDN,
+// wat op zwak mobiel bereik eindeloos kan blijven hangen.
+import compressieLibUrl from 'browser-image-compression/dist/browser-image-compression.js?url';
 import { uploadEnRegistreer, wachtrijPad, geregistreerdWachtrijPad, type Db } from './fotos-service';
 import { supabase } from '@/integrations/supabase/client';
 import { fotoVerzendpoging, controleerFotoPoging } from './foto-verzendpoging';
@@ -20,11 +23,20 @@ export async function ophefSkipNaFoto(stationId: string, categorie: string, db: 
 
 export const isBeheerFout = (msg: string) => /row.level|permission|beheer|42501|pin nodig|not allowed|unauthori[sz]ed|403/i.test(msg);
 
-/** Eenmalige voorbereiding: compressie naar JPEG; mislukt die, dan het origineel. Het resultaat wordt bevroren. */
-export async function bereidFotoVoor(f: File): Promise<Blob> {
+export const COMPRESSIE_MS = 30_000;
+
+/** Eenmalige voorbereiding: compressie naar JPEG, begrensd in tijd; mislukt of duurt die te lang, dan het origineel. */
+export async function bereidFotoVoor(f: File, ms = COMPRESSIE_MS): Promise<Blob> {
   if (f.type === 'image/heic' || /\.heic$/i.test(f.name)) return f;
-  try { return await imageCompression(f, { maxSizeMB: 2, maxWidthOrHeight: 1920, useWebWorker: true, fileType: 'image/jpeg', initialQuality: 0.85 }); }
-  catch { return f; }
+  const controller = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const opTijd = new Promise<Blob>((res) => { timer = setTimeout(() => { controller.abort(); res(f); }, ms); });
+  try {
+    const werk = imageCompression(f, { maxSizeMB: 2, maxWidthOrHeight: 1920, useWebWorker: true, fileType: 'image/jpeg', initialQuality: 0.85, libURL: new URL(compressieLibUrl, location.href).href, signal: controller.signal })
+      .catch(() => f);
+    return await Promise.race([werk, opTijd]);
+  } catch { return f; }
+  finally { if (timer) clearTimeout(timer); }
 }
 
 type Item = Pick<QueueItem, 'id' | 'stationId' | 'categorie' | 'file' | 'fileName'> & Partial<QueueItem>;
@@ -104,7 +116,14 @@ async function voerSyncUit(onProgress: ((done: number, total: number) => void) |
       let vroegsteLease = Infinity;
       for (const kandidaat of pending) {
         if (!navigator.onLine) break; // niets verwijderen wanneer het netwerk onderweg wegvalt
-        const item = deps.claim ? await deps.claim(kandidaat.id, eigenaar) : kandidaat;
+        let item: Item | null;
+        try { item = deps.claim ? await deps.claim(kandidaat.id, eigenaar) : kandidaat; }
+        catch {
+          // Lokale opslag weigerde deze ene foto bij te werken: niet de hele wachtrij stoppen.
+          res.mislukt++; res.fouten.push(`${kandidaat.fileName}: foto kon op dit toestel niet worden bijgewerkt`);
+          onProgress?.(res.gelukt + res.mislukt, pending.length); n++;
+          continue;
+        }
         if (!item) {
           // Vreemde, nog geldige lease (bijv. van een gecrashte sessie): hervat zodra die verloopt.
           if (kandidaat.status === 'uploading' && kandidaat.leaseTot) vroegsteLease = Math.min(vroegsteLease, kandidaat.leaseTot);
